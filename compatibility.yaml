@@ -1,0 +1,44 @@
+# Where probe has been run, one record per firmware build.
+# The broadbandhub catalogue reads this file from the default branch.
+apiVersion: broadbandhub.io/v1alpha1
+kind: CompatibilityRecords
+records:
+  - appVersion: 0.1.0
+    date: 2026-12-10
+    firmware:
+      name: prplOS
+      version: 5.2.1
+      build: r0+32319-24d86c7a82
+      architecture: x86-64
+      target: emulated
+    executionEnvironment: generic (lxc:5.0.3)
+    evidence:
+      tier: reproduced
+      harness: https://github.com/ispx-limited/cpe-labs
+      procedure: https://github.com/broadbandhub/app-template/blob/main/docs/testing.md
+    result: pass
+    measured:
+      # Resident memory, read to the nearest kilobyte.
+      memoryBytes: 360000
+    checks:
+      - name: install
+        result: pass
+        note: Installed by InstallDU().
+      - name: resolver
+        result: pass
+        note: DNS answered 6 of 6 a window.
+      - name: wan-egress-tcp
+        result: pass
+        note: TCP round trips answered 6 of 6 a window.
+      - name: wan-egress-http
+        result: pass
+        note: A report a window at a receiver outside the gateway, with its credentials.
+      - name: ping-socket
+        result: unavailable
+        note: The container may not open a ping socket, so round trips are timed by TCP connect.
+      - name: reboot
+        result: pass
+        note: Back by itself 55 seconds after a reboot.
+      - name: uninstall
+        result: pass
+        note: No report after Uninstall().

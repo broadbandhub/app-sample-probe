@@ -100,6 +100,10 @@ RDK-B takes no image and no install-time settings: the settings are the
 configuration. A bundle is `config.json` and `rootfs/usr/bin/probe` in a
 tar; this repository does not build one yet.
 
+The prplOS run, made on release 0.1.0, is also in
+[`compatibility.yaml`](compatibility.yaml), the form the broadbandhub
+catalogue reads.
+
 Nothing here says it runs on any other firmware, or on hardware. The
 procedure is the template's
 [testing guide](https://github.com/broadbandhub/app-template/blob/main/docs/testing.md).
