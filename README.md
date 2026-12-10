@@ -34,7 +34,7 @@ Environment variables, set at install.
 | `PROBE_PORT` | Port for the TCP round trip | 443 |
 | `PROBE_INTERVAL_SECONDS` | Time between samples | 5 |
 | `PROBE_WINDOW_SECONDS` | Length of a window | 60 |
-| `PROBE_RESOLVER` | Resolver address | first `nameserver` in `/etc/resolv.conf` |
+| `PROBE_RESOLVER` | Resolver address | first `nameserver` in `/etc/resolv.conf`, or else the default gateway |
 | `PROBE_COLLECTOR_URL` | `http://` URL each window is posted to. A `user:password@` in it is sent as HTTP Basic | none |
 
 Point `PROBE_HOST` at something the ISP runs. A fleet of gateways
@@ -45,7 +45,7 @@ probing a public host every five seconds is a load on someone else.
 One line a window. This one came from a prplOS gateway:
 
 ```json
-{"app":"probe","version":"0.0.0","time":1796939017,"host":"example.com","ip_version":4,"resolver":"192.168.3.1","dns":{"sent":6,"received":6,"min_us":134,"mean_us":321,"max_us":1183},"dns_error":null,"reach":{"sent":6,"received":6,"min_us":11895,"mean_us":184941,"max_us":1047128},"reach_method":"tcp"}
+{"app":"probe","version":"0.1.1","time":1796939017,"host":"example.com","ip_version":4,"resolver":"192.168.3.1","resolver_source":"resolv.conf","dns":{"sent":6,"received":6,"min_us":134,"mean_us":321,"max_us":1183},"dns_error":null,"reach":{"sent":6,"received":6,"min_us":11895,"mean_us":184941,"max_us":1047128},"reach_method":"tcp"}
 ```
 
 Round trips are in microseconds. A probe that got no answer reports
@@ -75,12 +75,33 @@ so, are in the template's
 
 ## Where it has run
 
-| Firmware build | Result |
-|---|---|
-| prplOS 5.2.1 `r0+32319-24d86c7a82`, x86-64, emulated ([cpe-labs](https://github.com/ispx-limited/cpe-labs) harness) | Installed by `InstallDU()`. DNS 6 of 6 and TCP 6 of 6 a window. A report a window at a receiver outside the gateway, with its credentials. Back by itself 55 seconds after a reboot. No report after `Uninstall()`. ICMP not available: the container may not open a ping socket. |
+Each row is one firmware build, emulated in a
+[cpe-labs](https://github.com/ispx-limited/cpe-labs) harness, and says
+what was seen at a receiver outside the gateway.
 
-Nothing here says it runs on any other firmware. The procedure is the
-template's
+| Firmware build | Installs as | Result |
+|---|---|---|
+| prplOS 5.2.1 `r0+32319-24d86c7a82`, x86-64 | The image, by `InstallDU()` | DNS 6 of 6 and TCP 6 of 6 a window. Back by itself 55 seconds after a reboot. No report after `Uninstall()`. No ICMP: the container may not open a ping socket. Needs `NetworkConfig` with `Lan` and `Wan`. |
+| OpenWrt 24.10.8 `r29233-443ec4032a` with the iopsys TR-181 stack (swmodd, crun), x86-64 | The image, by `InstallDU()`, pulled from `ghcr.io` | DNS 6 of 6 and TCP 6 of 6 a window. Back by itself after a reboot. No report after `Uninstall()`. No ICMP. Two things to know, below. |
+| RDK-B 2026Q1 reference image (dsm, Dobby), arm64 | An OCI bundle tar around the arm64 binary, fetched over HTTP | DNS 6 of 6 and ICMP 6 of 6 a window: the bundle shares the gateway's network and may open a ping socket. No report after `Uninstall()`. **Did not start after a reboot**: the execution unit stayed `Idle` until it was set `Active`. |
+
+On that OpenWrt build:
+
+- `EnvVariable` on a first install is accepted, stored and not applied:
+  the container starts with the defaults and reports nowhere. The cause
+  is one early return in swmodd's container runner; with it corrected
+  on the gateway the settings applied and the results above followed.
+- The container has no `/etc/resolv.conf`. The probe falls back to its
+  default gateway, which is the gateway's DNS forwarder there. Release
+  0.1.0 did not, and needed `PROBE_RESOLVER`.
+
+RDK-B takes no image and no install-time settings: the settings are the
+`env` of the bundle's `config.json`, so a bundle is built per
+configuration. A bundle is `config.json` and `rootfs/usr/bin/probe` in a
+tar; this repository does not build one yet.
+
+Nothing here says it runs on any other firmware, or on hardware. The
+procedure is the template's
 [testing guide](https://github.com/broadbandhub/app-template/blob/main/docs/testing.md).
 
 ## Build
@@ -111,7 +132,8 @@ cosign verify ghcr.io/broadbandhub/probe@sha256:<digest> \
 - `http://` collectors only: no TLS library is linked, so the
   credentials cross the network in the clear.
 - IPv6 has been run on a workstation and not on gateway firmware; the
-  harness has no IPv6 WAN.
+  harnesses have no IPv6 WAN.
+- No package for RDK-B is built or released.
 - Settings are read at start. Changing one is a reinstall.
 - A resolver with a link-local IPv6 address in `resolv.conf` is not
   used.
