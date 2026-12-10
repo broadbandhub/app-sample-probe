@@ -1,120 +1,117 @@
-# app-template
+# probe
 
-A starting point for an app that runs on a broadband gateway.
+A DNS and reachability probe for broadband gateways. Every interval it
+times one DNS lookup and one round trip to the address the lookup
+returned, and every window it reports the totals: to stdout, and to a
+collector over HTTP when one is set.
 
-It holds everything around the app and almost no app: a static build
-for three architectures, an image that contains only the binary, a size
-budget that CI enforces, signed releases, a manifest, and a procedure
-for proving an install on real gateway firmware. The code is a
-heartbeat of about a hundred lines, there so that all of that can be
-seen working before the first line of a real app is written.
+It answers one question from where the subscriber's traffic starts: can
+this gateway resolve a name and reach a host, and how long does each
+take. It is built from the
+[broadbandhub app template](https://github.com/broadbandhub/app-template).
 
-[probe](https://github.com/broadbandhub/probe) is an app built from
-this template.
-
-## The space an app gets
-
-A gateway is a networking appliance with a little room left over. Plan
-for an app container of about 16 MB of memory and a few megabytes of
-disk for everything in it; some gateways give no more. The gateway's
-total memory is not the number that matters.
-
-The heartbeat, measured, is the floor an app starts from:
+## Footprint
 
 | | |
 |---|---|
-| Binary, armv7 | 364 KB |
-| Binary, aarch64 | 351 KB |
-| Binary, x86_64 and the image | 380 KB |
-| Resident memory, running on prplOS 5.2.1 | 344 KB |
+| Binary, armv7 | 383 KB |
+| Binary, aarch64 | 369 KB |
+| Binary, x86_64 and the image | 400 KB |
+| Resident memory, running on prplOS 5.2.1 | 360 KB |
 | Processes and threads | 1 |
 | Writes to storage | none |
 
-Three choices keep an app near it:
+CI fails a binary over 1 MB.
 
-- **One static binary in an empty image.** No shell, no libc, no base
-  layer. What the image holds is what the gateway stores and loads.
-- **No TLS library.** One is about a megabyte. The heartbeat reports
-  over plain HTTP; add TLS when the app needs it and state what it
-  cost.
-- **Bounded everything.** A fixed number of sockets and buffers, totals
-  and not samples, nothing kept that grows.
+## Settings
 
-## Run it
-
-```bash
-cargo run -- --once
-APP_INTERVAL_SECONDS=5 APP_COLLECTOR_URL=http://collector.example/reports cargo run
-```
-
-Settings are environment variables, because that is the one channel
-every software module runtime gives an app at install.
+Environment variables, set at install.
 
 | Variable | Sets | Default |
 |---|---|---|
-| `APP_INTERVAL_SECONDS` | Time between heartbeats | 60 |
-| `APP_COLLECTOR_URL` | `http://` URL each heartbeat is posted to | none |
+| `PROBE_HOST` | Name or address to measure | `example.com` |
+| `PROBE_IP_VERSION` | `4` or `6`: the family a name is looked up in. An address says its own | 4 |
+| `PROBE_PORT` | Port for the TCP round trip | 443 |
+| `PROBE_INTERVAL_SECONDS` | Time between samples | 5 |
+| `PROBE_WINDOW_SECONDS` | Length of a window | 60 |
+| `PROBE_RESOLVER` | Resolver address | first `nameserver` in `/etc/resolv.conf` |
+| `PROBE_COLLECTOR_URL` | `http://` URL each window is posted to. A `user:password@` in it is sent as HTTP Basic | none |
 
-Each heartbeat is one line on stdout and, with a collector, one POST:
+Point `PROBE_HOST` at something the ISP runs. A fleet of gateways
+probing a public host every five seconds is a load on someone else.
+
+## Output
+
+One line a window. This one came from a prplOS gateway:
 
 ```json
-{"app":"app","version":"0.0.0","time":1796938963,"count":1}
+{"app":"probe","version":"0.0.0","time":1796939017,"host":"example.com","ip_version":4,"resolver":"192.168.3.1","dns":{"sent":6,"received":6,"min_us":134,"mean_us":321,"max_us":1183},"dns_error":null,"reach":{"sent":6,"received":6,"min_us":11895,"mean_us":184941,"max_us":1047128},"reach_method":"tcp"}
 ```
 
-On a gateway stdout usually goes nowhere, so the POST is the only sign
-of life anyone outside can see. An app needs one.
+Round trips are in microseconds. A probe that got no answer reports
+`null`, never zero. `reach_method` is `icmp` where the container may
+open a ping socket and `tcp` where it may not, which on most gateways
+is the case; a TCP round trip is a connect, so it includes the host's
+accept.
 
-## Start an app from it
+## Install
 
-Use this repository as a template, then:
+Through the gateway's software module management: USP `InstallDU()` or
+TR-069 `ChangeDUState`, with the image by reference. On prplOS:
 
-1. Rename `app`: the package in `Cargo.toml`, the binary in
-   `Dockerfile` and `.github/workflows/release-please.yml`, and the
-   name in `app.yaml`.
-2. Replace `src/main.rs` with the app. `src/report.rs`, the HTTP POST,
-   is worth keeping. Keep the settings in the environment, and report
-   what the container could not do instead of failing quietly.
-3. Set the app's size budget in `app.yaml` and
-   `.github/workflows/ci.yml`. Raise it deliberately, with the reason.
-4. Run the procedure in [docs/testing.md](docs/testing.md) and keep
-   what it showed.
+```
+Device.SoftwareModules.InstallDU(
+  URL="docker://ghcr.io/broadbandhub/probe:<version>",
+  UUID="<a version 5 UUID>",
+  ExecutionEnvRef="generic",
+  NetworkConfig={AccessInterfaces=[{Reference="Lan"},{Reference="Wan"}]},
+  EnvVariable=[{Key="PROBE_HOST",Value="<host>"},
+               {Key="PROBE_COLLECTOR_URL",Value="http://<user>:<password>@<collector>/reports"}])
+```
 
-`app.yaml` says what the app is, what it ships and what it needs from a
-gateway. Each requirement is marked required or optional, with what the
-app does without it.
+What a gateway gives an app, and the installs that fail without saying
+so, are in the template's
+[gateway notes](https://github.com/broadbandhub/app-template/blob/main/docs/gateways.md).
 
-[docs/gateways.md](docs/gateways.md) is what a gateway gives an app and
-what it withholds without saying so. Read it before the first install:
-on the firmware it describes, four different mistakes all end with the
-app reported as running.
+## Where it has run
+
+| Firmware build | Result |
+|---|---|
+| prplOS 5.2.1 `r0+32319-24d86c7a82`, x86-64, emulated ([cpe-labs](https://github.com/ispx-limited/cpe-labs) harness) | Installed by `InstallDU()`. DNS 6 of 6 and TCP 6 of 6 a window. A report a window at a receiver outside the gateway, with its credentials. Back by itself 55 seconds after a reboot. No report after `Uninstall()`. ICMP not available: the container may not open a ping socket. |
+
+Nothing here says it runs on any other firmware. The procedure is the
+template's
+[testing guide](https://github.com/broadbandhub/app-template/blob/main/docs/testing.md).
+
+## Build
+
+```bash
+cargo run -- --once                         # three samples, one line, exit
+docker build --target binaries -o out .     # static binaries per architecture
+```
 
 ## Releases
 
-Merging the Release PR tags the version and publishes, from the release
-workflow: static binaries for armv7, aarch64 and x86_64 with
-`SHA256SUMS` and a build provenance attestation each, and an image for
-the same three architectures at `ghcr.io/<owner>/<repo>:<version>`,
+Each release publishes static binaries for armv7, aarch64 and x86_64
+with `SHA256SUMS` and a build provenance attestation each, and an image
+for the same architectures at `ghcr.io/broadbandhub/probe:<version>`,
 signed with cosign's keyless signing. `image.txt` on the release gives
 the image by digest.
 
-Two settings belong to the repository's owner:
-
-- The Release PR is opened by the workflow. Allow it under Settings,
-  Actions, General, "Allow GitHub Actions to create and approve pull
-  requests", for the organisation and the repository. Without it the
-  release workflow fails on its first run.
-- A new package on `ghcr.io` starts private. Make it public in the
-  package's settings after the first release.
-
-No gateway we know of checks a signature at install. The signatures are
-for whoever serves the package to the gateway to check first.
-
-This repository publishes no releases of its own; its release workflow
-is switched off here and runs in the repositories made from it.
+```bash
+gh attestation verify probe-aarch64-unknown-linux-musl --repo broadbandhub/probe
+cosign verify ghcr.io/broadbandhub/probe@sha256:<digest> \
+  --certificate-identity-regexp '^https://github.com/broadbandhub/probe/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
 
 ## Limitations
 
-- `http://` collectors only, and no credentials.
-- Settings are read at start. Changing one is a reinstall or a restart.
-- Run on prplOS 5.2.1 (x86-64, emulated). Nothing here says it runs on
-  any other firmware.
+- One host. Several hosts are several installs.
+- `http://` collectors only: no TLS library is linked, so the
+  credentials cross the network in the clear.
+- IPv6 has been run on a workstation and not on gateway firmware; the
+  harness has no IPv6 WAN.
+- Settings are read at start. Changing one is a reinstall.
+- A resolver with a link-local IPv6 address in `resolv.conf` is not
+  used.
