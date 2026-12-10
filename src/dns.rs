@@ -17,6 +17,26 @@ pub fn system_resolver(resolv_conf: &str) -> Option<SocketAddr> {
         .next()
 }
 
+/// The IPv4 default gateway from /proc/net/route. A container given a
+/// network and no resolv.conf is usually behind a gateway that runs the
+/// LAN's DNS forwarder, so its gateway is the resolver to try.
+pub fn default_gateway(route_table: &str) -> Option<SocketAddr> {
+    route_table.lines().skip(1).find_map(|line| {
+        let f: Vec<&str> = line.split_whitespace().collect();
+        let (destination, gateway, flags) = (
+            f.get(1)?,
+            f.get(2)?,
+            u32::from_str_radix(f.get(3)?, 16).ok()?,
+        );
+        // RTF_GATEWAY. The kernel prints addresses in host byte order.
+        if *destination != "00000000" || flags & 2 == 0 {
+            return None;
+        }
+        let address = u32::from_str_radix(gateway, 16).ok()?.to_le_bytes();
+        Some(SocketAddr::new(Ipv4Addr::from(address).into(), 53))
+    })
+}
+
 /// The record type for an address family: A or AAAA.
 pub fn record_type(v6: bool) -> u16 {
     if v6 {
@@ -151,6 +171,18 @@ mod tests {
             Some("[2001:db8::53]:53".parse().unwrap())
         );
         assert_eq!(system_resolver(""), None);
+    }
+
+    #[test]
+    fn gateway_from_the_route_table() {
+        let table = "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\n\
+                     eth0\t0001A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\n\
+                     eth0\t00000000\t0101A8C0\t0003\t0\t0\t0\t00000000\n";
+        assert_eq!(
+            default_gateway(table),
+            Some("192.168.1.1:53".parse().unwrap())
+        );
+        assert_eq!(default_gateway("Iface\tDestination\n"), None);
     }
 
     #[test]

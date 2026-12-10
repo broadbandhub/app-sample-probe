@@ -23,6 +23,7 @@ struct Config {
     timeout: Duration,
     v6: bool,
     resolver: Option<SocketAddr>,
+    resolver_source: &'static str,
     collector: Option<report::Url>,
 }
 
@@ -47,15 +48,21 @@ impl Config {
             }
             None => None,
         };
-        let resolver = match env("PROBE_RESOLVER") {
-            Some(r) => Some(SocketAddr::new(
-                r.parse()
-                    .map_err(|_| format!("PROBE_RESOLVER: {r} is not an address"))?,
-                53,
-            )),
-            None => dns::system_resolver(
-                &std::fs::read_to_string("/etc/resolv.conf").unwrap_or_default(),
-            ),
+        let file = |path: &str| std::fs::read_to_string(path).unwrap_or_default();
+        let (resolver, resolver_source) = match env("PROBE_RESOLVER") {
+            Some(r) => {
+                let address = r
+                    .parse()
+                    .map_err(|_| format!("PROBE_RESOLVER: {r} is not an address"))?;
+                (Some(SocketAddr::new(address, 53)), "setting")
+            }
+            None => match dns::system_resolver(&file("/etc/resolv.conf")) {
+                Some(r) => (Some(r), "resolv.conf"),
+                None => match dns::default_gateway(&file("/proc/net/route")) {
+                    Some(r) => (Some(r), "gateway"),
+                    None => (None, "none"),
+                },
+            },
         };
         let host = env("PROBE_HOST").unwrap_or_else(|| "example.com".into());
         // An address says its own family. A name is looked up in the one
@@ -76,6 +83,7 @@ impl Config {
             timeout: Duration::from_millis(2000),
             v6,
             resolver,
+            resolver_source,
             collector,
         })
     }
@@ -176,7 +184,7 @@ fn main() {
         }
 
         let line = format!(
-            r#"{{"app":"probe","version":"{}","time":{},"host":"{}","ip_version":{},"resolver":{},"dns":{},"dns_error":{},"reach":{},"reach_method":"{}"}}"#,
+            r#"{{"app":"probe","version":"{}","time":{},"host":"{}","ip_version":{},"resolver":{},"resolver_source":"{}","dns":{},"dns_error":{},"reach":{},"reach_method":"{}"}}"#,
             env!("CARGO_PKG_VERSION"),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -187,6 +195,7 @@ fn main() {
             cfg.resolver
                 .map(|r| format!("\"{}\"", r.ip()))
                 .unwrap_or_else(|| "null".into()),
+            cfg.resolver_source,
             if literal.is_some() {
                 "null".into()
             } else {
