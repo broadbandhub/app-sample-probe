@@ -3,13 +3,16 @@
 apiVersion: broadbandhub.io/v1alpha1
 kind: Application
 metadata:
-  name: app
-  displayName: App
+  name: probe
+  displayName: Probe
   license: Apache-2.0
-  description: A heartbeat. Replace with one sentence saying what the app does.
+  description: Times a DNS lookup and a round trip to one host, and reports the totals each window.
 spec:
   capability:
-    category: example
+    category: diagnostics
+    # Where the measurement is taken from depends on the network the
+    # runtime gives the container, so it is reported, not declared.
+    observationPoint: reported
     settings: environment
     output: [stdout-json, http-post]
   implementations:
@@ -27,8 +30,18 @@ spec:
     # required: the app does nothing useful without it.
     # optional: one feature is unavailable without it, named in "without".
     - feature: network
+      level: required
+    - feature: resolver
       level: optional
-      without: Nothing is delivered to a collector.
+      without: A host given by name is not measured; a host given by address is.
+    - feature: wan-egress-tcp
+      level: required
+    - feature: wan-egress-icmp
+      level: optional
+      without: Round trips are timed by TCP connect.
+    - feature: ping-socket
+      level: optional
+      without: Round trips are timed by TCP connect.
     - feature: wan-egress-http
       level: optional
-      without: Nothing is delivered to a collector.
+      without: Reports are not delivered to a collector.

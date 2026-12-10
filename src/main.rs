@@ -1,70 +1,239 @@
-//! The smallest app worth installing on a gateway: a heartbeat.
+//! A DNS and reachability probe for broadband gateways.
 //!
-//! Every interval it prints one line of JSON and, when a collector is
-//! configured, posts the same line to it. It does nothing useful. It is
-//! here so the build, the size budget, the release and an install on
-//! gateway firmware can all be proved before the first line of a real
-//! app is written. Replace it.
+//! Every interval it times one DNS lookup and one round trip to the
+//! address the lookup returned, and every window it prints the totals as
+//! one line of JSON and, when a collector is configured, posts the same
+//! line to it. It is deliberately small: it is the working example a new
+//! working example of an app built from the broadbandhub app template.
 
+mod dns;
+mod reach;
 mod report;
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::net::{IpAddr, SocketAddr};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Settings come from the environment because that is the one channel
 /// every software module runtime gives an app at install.
+struct Config {
+    host: String,
+    port: u16,
+    interval: Duration,
+    window: Duration,
+    timeout: Duration,
+    v6: bool,
+    resolver: Option<SocketAddr>,
+    collector: Option<report::Url>,
+}
+
 fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.is_empty())
 }
 
-fn heartbeat(time: u64, count: u64) -> String {
-    format!(
-        r#"{{"app":"app","version":"{}","time":{time},"count":{count}}}"#,
-        env!("CARGO_PKG_VERSION")
+fn seconds(name: &str, default: u64) -> Duration {
+    Duration::from_secs(
+        env(name)
+            .and_then(|v| v.parse().ok())
+            .filter(|s| *s > 0)
+            .unwrap_or(default),
     )
+}
+
+impl Config {
+    fn from_env() -> Result<Config, String> {
+        let collector = match env("PROBE_COLLECTOR_URL") {
+            Some(u) => {
+                Some(report::Url::parse(&u).map_err(|e| format!("PROBE_COLLECTOR_URL: {e}"))?)
+            }
+            None => None,
+        };
+        let resolver = match env("PROBE_RESOLVER") {
+            Some(r) => Some(SocketAddr::new(
+                r.parse()
+                    .map_err(|_| format!("PROBE_RESOLVER: {r} is not an address"))?,
+                53,
+            )),
+            None => dns::system_resolver(
+                &std::fs::read_to_string("/etc/resolv.conf").unwrap_or_default(),
+            ),
+        };
+        let host = env("PROBE_HOST").unwrap_or_else(|| "example.com".into());
+        // An address says its own family. A name is looked up in the one
+        // the setting names.
+        let v6 = match (host.parse::<IpAddr>(), env("PROBE_IP_VERSION").as_deref()) {
+            (Ok(a), _) => a.is_ipv6(),
+            (_, None | Some("4")) => false,
+            (_, Some("6")) => true,
+            (_, Some(v)) => return Err(format!("PROBE_IP_VERSION: {v} is not 4 or 6")),
+        };
+        Ok(Config {
+            host,
+            port: env("PROBE_PORT")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(443),
+            interval: seconds("PROBE_INTERVAL_SECONDS", 5),
+            window: seconds("PROBE_WINDOW_SECONDS", 60),
+            timeout: Duration::from_millis(2000),
+            v6,
+            resolver,
+            collector,
+        })
+    }
+}
+
+/// Totals for one probe over one window. Round trips are in microseconds.
+#[derive(Default)]
+pub struct Stats {
+    pub sent: u32,
+    pub received: u32,
+    min: u64,
+    max: u64,
+    sum: u64,
+}
+
+impl Stats {
+    pub fn record(&mut self, rtt: Option<Duration>) {
+        self.sent += 1;
+        if let Some(d) = rtt {
+            let us = d.as_micros() as u64;
+            self.min = if self.received == 0 {
+                us
+            } else {
+                self.min.min(us)
+            };
+            self.max = self.max.max(us);
+            self.sum += us;
+            self.received += 1;
+        }
+    }
+
+    /// JSON for the window. A probe that got no answer reports null round
+    /// trips, never zero: zero is a measurement.
+    pub fn json(&self) -> String {
+        if self.received == 0 {
+            return format!(
+                r#"{{"sent":{},"received":0,"min_us":null,"mean_us":null,"max_us":null}}"#,
+                self.sent
+            );
+        }
+        format!(
+            r#"{{"sent":{},"received":{},"min_us":{},"mean_us":{},"max_us":{}}}"#,
+            self.sent,
+            self.received,
+            self.min,
+            self.sum / self.received as u64,
+            self.max
+        )
+    }
 }
 
 fn main() {
     let once = std::env::args().any(|a| a == "--once");
-    let interval = env("APP_INTERVAL_SECONDS")
-        .and_then(|v| v.parse().ok())
-        .filter(|s| *s > 0)
-        .unwrap_or(60);
-    let collector = match env("APP_COLLECTOR_URL").map(|u| report::Url::parse(&u)) {
-        Some(Ok(url)) => Some(url),
-        Some(Err(e)) => {
-            eprintln!("app: APP_COLLECTOR_URL: {e}");
+    let mut cfg = match Config::from_env() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("probe: {e}");
             std::process::exit(2);
         }
-        None => None,
     };
+    if once {
+        cfg.interval = Duration::from_secs(1);
+        cfg.window = Duration::from_secs(3);
+    }
+    let literal: Option<IpAddr> = cfg.host.parse().ok();
+    let mut pinger = reach::Reach::new(cfg.v6, cfg.timeout);
 
-    let mut count = 0;
     loop {
-        count += 1;
-        let time = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        let line = heartbeat(time, count);
+        let started = Instant::now();
+        let (mut dns_stats, mut reach_stats) = (Stats::default(), Stats::default());
+        let mut dns_error: Option<&'static str> = None;
+        while started.elapsed() < cfg.window {
+            let tick = Instant::now();
+            let address = match (literal, cfg.resolver) {
+                (Some(a), _) => Some(a),
+                (None, Some(resolver)) => {
+                    match dns::lookup(resolver, &cfg.host, dns::record_type(cfg.v6), cfg.timeout) {
+                        Ok((a, rtt)) => {
+                            dns_stats.record(Some(rtt));
+                            Some(a)
+                        }
+                        Err(e) => {
+                            dns_stats.record(None);
+                            dns_error = Some(e);
+                            None
+                        }
+                    }
+                }
+                (None, None) => {
+                    dns_error = Some("no resolver");
+                    None
+                }
+            };
+            if let Some(a) = address {
+                reach_stats.record(pinger.round_trip(SocketAddr::new(a, cfg.port)));
+            }
+            std::thread::sleep(cfg.interval.saturating_sub(tick.elapsed()));
+        }
+
+        let line = format!(
+            r#"{{"app":"probe","version":"{}","time":{},"host":"{}","ip_version":{},"resolver":{},"dns":{},"dns_error":{},"reach":{},"reach_method":"{}"}}"#,
+            env!("CARGO_PKG_VERSION"),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0),
+            report::escape(&cfg.host),
+            if cfg.v6 { 6 } else { 4 },
+            cfg.resolver
+                .map(|r| format!("\"{}\"", r.ip()))
+                .unwrap_or_else(|| "null".into()),
+            if literal.is_some() {
+                "null".into()
+            } else {
+                dns_stats.json()
+            },
+            dns_error
+                .map(|e| format!("\"{e}\""))
+                .unwrap_or_else(|| "null".into()),
+            reach_stats.json(),
+            pinger.method(),
+        );
         println!("{line}");
-        if let Some(url) = &collector {
-            if let Err(e) = report::post(url, &line, Duration::from_secs(2)) {
-                eprintln!("app: collector: {e}");
+        if let Some(url) = &cfg.collector {
+            if let Err(e) = report::post(url, &line, cfg.timeout) {
+                eprintln!("probe: collector: {e}");
             }
         }
         if once {
             return;
         }
-        std::thread::sleep(Duration::from_secs(interval));
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
-    fn heartbeat_is_one_json_object() {
-        let line = super::heartbeat(1700000000, 3);
-        assert!(line.starts_with(r#"{"app":"app","version":""#));
-        assert!(line.ends_with(r#""time":1700000000,"count":3}"#));
+    fn stats_report_null_when_nothing_answered() {
+        let mut s = Stats::default();
+        s.record(None);
+        assert_eq!(
+            s.json(),
+            r#"{"sent":1,"received":0,"min_us":null,"mean_us":null,"max_us":null}"#
+        );
+    }
+
+    #[test]
+    fn stats_aggregate() {
+        let mut s = Stats::default();
+        for us in [300, 100, 200] {
+            s.record(Some(Duration::from_micros(us)));
+        }
+        s.record(None);
+        assert_eq!(
+            s.json(),
+            r#"{"sent":4,"received":3,"min_us":100,"mean_us":200,"max_us":300}"#
+        );
     }
 }
