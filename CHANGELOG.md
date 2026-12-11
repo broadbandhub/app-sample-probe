@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/broadbandhub/app-sample-probe/compare/v0.1.1...v0.2.0) (2026-12-11)
+
+
+### Added
+
+* the image is published as ghcr.io/broadbandhub/app-sample-probe ([#6](https://github.com/broadbandhub/app-sample-probe/issues/6)) ([47e990d](https://github.com/broadbandhub/app-sample-probe/commit/47e990d89f9d0cec39dcf875a16c1396a168ea97))
+
 ## [0.1.1](https://github.com/broadbandhub/probe/compare/v0.1.0...v0.1.1) (2026-12-10)
 
 
