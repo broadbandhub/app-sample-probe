@@ -1,6 +1,7 @@
-# probe
+# app-sample-probe
 
-A DNS and reachability probe for broadband gateways. Every interval it
+A sample app from [broadbandhub](https://github.com/broadbandhub): a DNS
+and reachability probe for broadband gateways. Every interval it
 times one DNS lookup and one round trip to the address the lookup
 returned, and every window it reports the totals: to stdout, and to a
 collector over HTTP when one is set.
@@ -61,7 +62,7 @@ TR-069 `ChangeDUState`, with the image by reference. On prplOS:
 
 ```
 Device.SoftwareModules.InstallDU(
-  URL="docker://ghcr.io/broadbandhub/probe:<version>",
+  URL="docker://ghcr.io/broadbandhub/app-sample-probe:<version>",
   UUID="<a version 5 UUID>",
   ExecutionEnvRef="generic",
   NetworkConfig={AccessInterfaces=[{Reference="Lan"},{Reference="Wan"}]},
@@ -119,18 +120,21 @@ docker build --target binaries -o out .     # static binaries per architecture
 
 Each release publishes static binaries for armv7, aarch64 and x86_64
 with `SHA256SUMS` and a build provenance attestation each, and an image
-for the same architectures at `ghcr.io/broadbandhub/probe:<version>`,
+for the same architectures at `ghcr.io/broadbandhub/app-sample-probe:<version>`,
 signed with cosign's keyless signing. `image.txt` on the release gives
 the image by digest.
 
 ```bash
-gh attestation verify probe-aarch64-unknown-linux-musl --repo broadbandhub/probe
-cosign verify ghcr.io/broadbandhub/probe@sha256:<digest> \
-  --certificate-identity-regexp '^https://github.com/broadbandhub/probe/' \
+gh attestation verify probe-aarch64-unknown-linux-musl --repo broadbandhub/app-sample-probe
+cosign verify ghcr.io/broadbandhub/app-sample-probe@sha256:<digest> \
+  --certificate-identity-regexp '^https://github.com/broadbandhub/app-sample-probe/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
 ## Limitations
+
+- Releases before 0.2.0 were published as `ghcr.io/broadbandhub/probe`,
+  the repository's earlier name.
 
 - One host. Several hosts are several installs.
 - `http://` collectors only: no TLS library is linked, so the
