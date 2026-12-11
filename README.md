@@ -62,12 +62,23 @@ TR-069 `ChangeDUState`, with the image by reference. On prplOS:
 
 ```
 Device.SoftwareModules.InstallDU(
-  URL="docker://ghcr.io/broadbandhub/app-sample-probe:<version>",
+  URL="docker://<registry>/app-sample-probe:<version>",
   UUID="<a version 5 UUID>",
   ExecutionEnvRef="generic",
   NetworkConfig={AccessInterfaces=[{Reference="Lan"},{Reference="Wan"}]},
   EnvVariable=[{Key="PROBE_HOST",Value="<host>"},
                {Key="PROBE_COLLECTOR_URL",Value="http://<user>:<password>@<collector>/reports"}])
+```
+
+prplOS 5.2.1 could not pull this image from `ghcr.io`: its puller was
+answered 404 for the manifest, by tag and by digest, where a client that
+accepts a multi-architecture index is answered. Copy the image for the
+gateway's architecture to a registry the gateway can read and install
+from there, as above:
+
+```bash
+skopeo copy --override-os linux --override-arch amd64 \
+  docker://ghcr.io/broadbandhub/app-sample-probe:<version> docker://<registry>/app-sample-probe:<version>
 ```
 
 What a gateway gives an app, and the installs that fail without saying
