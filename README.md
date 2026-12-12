@@ -62,7 +62,7 @@ TR-069 `ChangeDUState`, with the image by reference. On prplOS:
 
 ```
 Device.SoftwareModules.InstallDU(
-  URL="docker://<registry>/app-sample-probe:<version>",
+  URL="docker://ghcr.io/broadbandhub/app-sample-probe:<version>-amd64",
   UUID="<a version 5 UUID>",
   ExecutionEnvRef="generic",
   NetworkConfig={AccessInterfaces=[{Reference="Lan"},{Reference="Wan"}]},
@@ -70,16 +70,10 @@ Device.SoftwareModules.InstallDU(
                {Key="PROBE_COLLECTOR_URL",Value="http://<user>:<password>@<collector>/reports"}])
 ```
 
-prplOS 5.2.1 could not pull this image from `ghcr.io`: its puller was
-answered 404 for the manifest, by tag and by digest, where a client that
-accepts a multi-architecture index is answered. Copy the image for the
-gateway's architecture to a registry the gateway can read and install
-from there, as above:
-
-```bash
-skopeo copy --override-os linux --override-arch amd64 \
-  docker://ghcr.io/broadbandhub/app-sample-probe:<version> docker://<registry>/app-sample-probe:<version>
-```
+The tag names the gateway's architecture. A release's plain tag,
+`<version>`, is a multi-architecture image, which prplOS 5.2.1 cannot
+pull; `<version>-amd64`, `<version>-arm64` and `<version>-armv7` each
+name one architecture's image by itself.
 
 What a gateway gives an app, and the installs that fail without saying
 so, are in the template's
@@ -94,7 +88,7 @@ what was seen at a receiver outside the gateway.
 
 | Firmware build | Installs as | Result |
 |---|---|---|
-| prplOS 5.2.1 `r0+32319-24d86c7a82`, x86-64 | The image, by `InstallDU()` | DNS 6 of 6 and TCP 6 of 6 a window. Back by itself 55 seconds after a reboot. No report after `Uninstall()`. No ICMP: the container may not open a ping socket. Needs `NetworkConfig` with `Lan` and `Wan`. |
+| prplOS 5.2.1 `r0+32319-24d86c7a82`, x86-64 | The image by its `-amd64` tag, by `InstallDU()` | DNS 6 of 6 and TCP 6 of 6 a window. Back by itself 55 seconds after a reboot. No report after `Uninstall()`. No ICMP: the container may not open a ping socket. Needs `NetworkConfig` with `Lan` and `Wan`. |
 | OpenWrt 24.10.8 `r29233-443ec4032a` with the iopsys TR-181 stack (swmodd, crun), x86-64 | The image, by `InstallDU()`, pulled from `ghcr.io` | DNS 6 of 6 and TCP 6 of 6 a window. Back by itself after a reboot. No report after `Uninstall()`. No ICMP. Two things to know, below. |
 | RDK-B 2026Q1 reference image (dsm, Dobby), arm64 | An OCI bundle tar around the arm64 binary, fetched over HTTP | DNS 6 of 6 and ICMP 6 of 6 a window: the bundle shares the gateway's network and may open a ping socket. No report after `Uninstall()`. **Did not start after a reboot**: the execution unit stayed `Idle` until it was set `Active`. |
 
@@ -135,6 +129,11 @@ with `SHA256SUMS` and a build provenance attestation each, and an image
 for the same architectures at `ghcr.io/broadbandhub/app-sample-probe:<version>`,
 signed with cosign's keyless signing. `image.txt` on the release gives
 the image by digest.
+
+Each architecture's image is also tagged by itself, `<version>-amd64`,
+`<version>-arm64` and `<version>-armv7`, for gateways whose puller
+cannot read a multi-architecture image. `images-by-architecture.txt` on
+the release lists them by digest, and each is signed.
 
 ```bash
 gh attestation verify probe-aarch64-unknown-linux-musl --repo broadbandhub/app-sample-probe
