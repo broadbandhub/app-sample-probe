@@ -1,6 +1,6 @@
 # app-sample-probe
 
-A sample app from [broadbandhub](https://github.com/broadbandhub): a DNS
+A sample app from [cpecontainers](https://github.com/cpecontainers): a DNS
 and reachability probe for broadband gateways. Every interval it
 times one DNS lookup and one round trip to the address the lookup
 returned, and every window it reports the totals: to stdout, and to a
@@ -9,7 +9,7 @@ collector over HTTP when one is set.
 It answers one question from where the subscriber's traffic starts: can
 this gateway resolve a name and reach a host, and how long does each
 take. It is built from the
-[broadbandhub app template](https://github.com/broadbandhub/app-template).
+[cpecontainers app template](https://github.com/cpecontainers/app-template).
 
 ## Footprint
 
@@ -62,7 +62,7 @@ TR-069 `ChangeDUState`, with the image by reference. On prplOS:
 
 ```
 Device.SoftwareModules.InstallDU(
-  URL="docker://ghcr.io/broadbandhub/app-sample-probe:<version>-amd64",
+  URL="docker://ghcr.io/cpecontainers/app-sample-probe:<version>-amd64",
   UUID="<a version 5 UUID>",
   ExecutionEnvRef="generic",
   NetworkConfig={AccessInterfaces=[{Reference="Lan"},{Reference="Wan"}]},
@@ -77,12 +77,12 @@ name one architecture's image by itself.
 
 What a gateway gives an app, and the installs that fail without saying
 so, are in the template's
-[gateway notes](https://github.com/broadbandhub/app-template/blob/main/docs/gateways.md).
+[gateway notes](https://github.com/cpecontainers/app-template/blob/main/docs/gateways.md).
 
 ## Where it has run
 
 `compatibility.yaml` holds the same results as records, which the
-broadbandhub catalogue reads. Each row is one firmware build, emulated in a
+cpecontainers catalogue reads. Each row is one firmware build, emulated in a
 [cpe-labs](https://github.com/ispx-limited/cpe-labs) harness, and says
 what was seen at a receiver outside the gateway.
 
@@ -108,12 +108,12 @@ configuration. A bundle is `config.json` and `rootfs/usr/bin/probe` in a
 tar; this repository does not build one yet.
 
 The prplOS run, made on release 0.1.0, is also in
-[`compatibility.yaml`](compatibility.yaml), the form the broadbandhub
+[`compatibility.yaml`](compatibility.yaml), the form the cpecontainers
 catalogue reads.
 
 Nothing here says it runs on any other firmware, or on hardware. The
 procedure is the template's
-[testing guide](https://github.com/broadbandhub/app-template/blob/main/docs/testing.md).
+[testing guide](https://github.com/cpecontainers/app-template/blob/main/docs/testing.md).
 
 ## Build
 
@@ -126,7 +126,7 @@ docker build --target binaries -o out .     # static binaries per architecture
 
 Each release publishes static binaries for armv7, aarch64 and x86_64
 with `SHA256SUMS` and a build provenance attestation each, and an image
-for the same architectures at `ghcr.io/broadbandhub/app-sample-probe:<version>`,
+for the same architectures at `ghcr.io/cpecontainers/app-sample-probe:<version>`,
 signed with cosign's keyless signing. `image.txt` on the release gives
 the image by digest.
 
@@ -136,16 +136,17 @@ cannot read a multi-architecture image. `images-by-architecture.txt` on
 the release lists them by digest, and each is signed.
 
 ```bash
-gh attestation verify probe-aarch64-unknown-linux-musl --repo broadbandhub/app-sample-probe
-cosign verify ghcr.io/broadbandhub/app-sample-probe@sha256:<digest> \
-  --certificate-identity-regexp '^https://github.com/broadbandhub/app-sample-probe/' \
+gh attestation verify probe-aarch64-unknown-linux-musl --repo cpecontainers/app-sample-probe
+cosign verify ghcr.io/cpecontainers/app-sample-probe@sha256:<digest> \
+  --certificate-identity-regexp '^https://github.com/cpecontainers/app-sample-probe/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
 ## Limitations
 
-- Releases before 0.2.0 were published as `ghcr.io/broadbandhub/probe`,
-  the repository's earlier name.
+- Releases before 0.3.0 were signed when the organisation was named
+  broadbandhub. To verify one, give
+  `https://github.com/broadbandhub/app-sample-probe/` as the certificate identity.
 
 - One host. Several hosts are several installs.
 - `http://` collectors only: no TLS library is linked, so the

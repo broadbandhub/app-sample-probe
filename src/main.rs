@@ -4,7 +4,7 @@
 //! address the lookup returned, and every window it prints the totals as
 //! one line of JSON and, when a collector is configured, posts the same
 //! line to it. It is deliberately small: it is the working example a new
-//! working example of an app built from the broadbandhub app template.
+//! working example of an app built from the cpecontainers app template.
 
 mod dns;
 mod reach;
