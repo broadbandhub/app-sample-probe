@@ -87,7 +87,8 @@ so, are in the template's
 
 ## Where it has run
 
-Each row is one firmware build, emulated in a
+`compatibility.yaml` holds the same results as records, which the
+broadbandhub catalogue reads. Each row is one firmware build, emulated in a
 [cpe-labs](https://github.com/ispx-limited/cpe-labs) harness, and says
 what was seen at a receiver outside the gateway.
 

@@ -42,3 +42,81 @@ records:
       - name: uninstall
         result: pass
         note: No report after Uninstall().
+  - appVersion: 0.1.1
+    date: 2026-12-11
+    firmware:
+      name: OpenWrt
+      version: 24.10.8
+      build: r29233-443ec4032a
+      architecture: x86-64
+      target: emulated
+    executionEnvironment: oci (swmodd, crun), iopsys TR-181 stack
+    evidence:
+      tier: reproduced
+      # The harness at 0.16.1 or later: earlier ones dropped the settings
+      # an install passed.
+      harness: https://github.com/ispx-limited/cpe-labs
+      procedure: https://github.com/broadbandhub/app-template/blob/main/docs/testing.md
+    result: pass
+    measured:
+      # Resident memory, read to the nearest kilobyte.
+      memoryBytes: 364000
+    checks:
+      - name: install
+        result: pass
+        note: Installed by InstallDU(), pulled from ghcr.io, with settings as EnvVariable.
+      - name: resolver
+        result: pass
+        note: The container has no resolv.conf. The default gateway was used and answered 6 of 6 a window.
+      - name: wan-egress-tcp
+        result: pass
+        note: TCP round trips answered 6 of 6 a window.
+      - name: wan-egress-http
+        result: pass
+        note: A report a window at a receiver outside the gateway.
+      - name: ping-socket
+        result: unavailable
+        note: The container may not open a ping socket, so round trips are timed by TCP connect.
+      - name: reboot
+        result: pass
+        note: Reporting again after a reboot, with nothing done by hand.
+      - name: uninstall
+        result: pass
+        note: No report after Uninstall().
+  - appVersion: 0.1.0
+    date: 2026-12-10
+    firmware:
+      name: RDK-B
+      version: 2026Q1
+      build: rdk-generic-broadband-image-armefi64-rdk-broadband-20261210003214
+      architecture: arm64
+      target: emulated
+    executionEnvironment: default (dsm, Dobby)
+    evidence:
+      tier: reproduced
+      harness: https://github.com/ispx-limited/cpe-labs
+    # Partial: it did not come back after a reboot, and it was installed
+    # from a bundle made by hand, which no release provides.
+    result: partial
+    measured:
+      # Resident memory, read to the nearest kilobyte.
+      memoryBytes: 332000
+    checks:
+      - name: install
+        result: pass
+        note: Installed by InstallDU() from an OCI bundle tar made by hand around the released arm64 binary, with the settings in the bundle. No release provides one.
+      - name: resolver
+        result: pass
+        note: With the gateway's resolv.conf mounted by the bundle, DNS answered 6 of 6 a window.
+      - name: ping-socket
+        result: pass
+        note: The bundle shares the gateway's network and may open a ping socket. ICMP round trips answered 6 of 6 a window.
+      - name: wan-egress-http
+        result: pass
+        note: A report a window at a receiver outside the gateway, with its credentials.
+      - name: reboot
+        result: fail
+        note: After a reboot the unit stayed Installed and its execution unit Idle. It reported again once set Active by hand.
+      - name: uninstall
+        result: pass
+        note: No report after Uninstall().
