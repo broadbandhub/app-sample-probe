@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/broadbandhub/app-sample-probe/compare/v0.2.0...v0.2.1) (2026-12-12)
+
+
+### Fixed
+
+* tag each architecture's image by itself, for pullers that cannot read an index ([#10](https://github.com/broadbandhub/app-sample-probe/issues/10)) ([87341b2](https://github.com/broadbandhub/app-sample-probe/commit/87341b2be7a161c1312fb258926f357a2c468840))
+
 ## [0.2.0](https://github.com/broadbandhub/app-sample-probe/compare/v0.1.1...v0.2.0) (2026-12-11)
 
 
