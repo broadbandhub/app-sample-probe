@@ -23,7 +23,7 @@ records:
     checks:
       - name: install
         result: pass
-        note: Installed by InstallDU().
+        note: Installed by InstallDU(). With 0.2.1 it was pulled straight from ghcr.io by its amd64 tag; the multi-architecture tag cannot be pulled.
       - name: resolver
         result: pass
         note: DNS answered 6 of 6 a window.
