@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/cpecontainers/app-sample-probe/compare/v0.2.1...v0.3.0) (2026-12-12)
+
+
+### Added
+
+* the image and the manifest are published as cpecontainers ([#13](https://github.com/cpecontainers/app-sample-probe/issues/13)) ([d406c30](https://github.com/cpecontainers/app-sample-probe/commit/d406c304d0e017b02fd2ac190c26db388aa90e8c))
+
 ## [0.2.1](https://github.com/broadbandhub/app-sample-probe/compare/v0.2.0...v0.2.1) (2026-12-12)
 
 
